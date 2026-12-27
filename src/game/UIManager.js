@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_MODES, DAILY_REWARDS, ACHIEVEMENTS, QUALITY_PRESETS } from '../core/config.js';
+import { LEVELS } from '../core/levels.js';
 import { SKINS, getSkinById } from '../core/skins.js';
 
 export class UIManager {
@@ -51,7 +52,10 @@ export class UIManager {
 
           <div id="mode-pills" class="mode-pills"></div>
 
-          <button id="btn-play" class="btn btn-play">▶ PLAY NOW</button>
+          <div class="play-row">
+            <button id="btn-play" class="btn btn-play">▶ PLAY NOW</button>
+            <button id="btn-levels" class="btn btn-levels">🎯 LEVELS</button>
+          </div>
 
           <div class="menu-grid-btns">
             <button class="btn btn-glass" data-open="skins">🎨 Skins</button>
@@ -60,6 +64,40 @@ export class UIManager {
             <button class="btn btn-glass" data-open="daily">🎁 Daily <span id="daily-dot" class="notif-dot"></span></button>
             <button class="btn btn-glass" data-open="settings">⚙️ Settings</button>
             <button class="btn btn-glass" data-open="help">❓ How to Play</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- LEVEL SELECT -->
+      <div id="screen-levels" class="screen overlay">
+        <div class="panel panel-wide">
+          <div class="panel-head">
+            <button class="icon-btn" data-back="menu">←</button>
+            <h2>CAMPAIGN LEVELS</h2>
+            <div class="pill">⭐ <span id="levels-stars">0/45</span></div>
+          </div>
+          <div id="levels-grid" class="levels-grid"></div>
+        </div>
+      </div>
+
+      <!-- LEVEL COMPLETE -->
+      <div id="screen-levelwin" class="screen overlay">
+        <div class="panel panel-sm">
+          <div class="go-badge win-badge">LEVEL COMPLETE!</div>
+          <h2 id="lw-title">Level 1</h2>
+          <div id="lw-stars" class="lw-stars"><span>★</span><span>★</span><span>★</span></div>
+          <div class="go-stats">
+            <div><span>Score</span><strong id="lw-score">0</strong></div>
+            <div><span>Kills</span><strong id="lw-kills">0</strong></div>
+            <div><span>Length</span><strong id="lw-len">0</strong></div>
+            <div><span>Coins</span><strong id="lw-coins" class="gold">+0</strong></div>
+            <div><span>XP</span><strong id="lw-xp" class="cyan">+0</strong></div>
+          </div>
+          <div id="lw-extras" class="go-extras"></div>
+          <div class="stack-btns">
+            <button id="btn-lw-next" class="btn btn-play">NEXT LEVEL ▶</button>
+            <button id="btn-lw-replay" class="btn btn-glass">↻ REPLAY</button>
+            <button id="btn-lw-levels" class="btn btn-glass">🎯 ALL LEVELS</button>
           </div>
         </div>
       </div>
@@ -158,11 +196,14 @@ export class UIManager {
       <!-- IN-GAME HUD -->
       <div id="screen-hud" class="hud">
         <div class="hud-top-row">
-          <div class="hud-card">
-            <div class="hud-stat"><span>SCORE</span><strong id="hud-score">0</strong></div>
-            <div class="hud-stat"><span>LENGTH</span><strong id="hud-len">14</strong></div>
-            <div class="hud-stat"><span>RANK</span><strong id="hud-rank">#1</strong></div>
-            <div id="hud-time-wrap" class="hud-stat hidden"><span>TIME</span><strong id="hud-time">120s</strong></div>
+          <div class="hud-left-col">
+            <div class="hud-card">
+              <div class="hud-stat"><span>SCORE</span><strong id="hud-score">0</strong></div>
+              <div class="hud-stat"><span>LENGTH</span><strong id="hud-len">14</strong></div>
+              <div class="hud-stat"><span>RANK</span><strong id="hud-rank">#1</strong></div>
+              <div id="hud-time-wrap" class="hud-stat hidden"><span>TIME</span><strong id="hud-time">120s</strong></div>
+            </div>
+            <div id="hud-goals" class="hud-goals hidden"></div>
           </div>
           <div class="hud-lb">
             <div class="hud-lb-title">LEADERBOARD</div>
@@ -234,6 +275,38 @@ export class UIManager {
       this.engine.startMatch();
     });
 
+    this.root.querySelector('#btn-levels').addEventListener('click', () => {
+      this.audio.ensure();
+      this.audio.click();
+      this.renderLevels();
+      this.showScreen('levels');
+    });
+
+    this.root.querySelector('#btn-lw-next').addEventListener('click', () => {
+      this.audio.click();
+      const nextId = (this.engine.activeLevel?.id || 0) + 1;
+      if (nextId <= LEVELS.length) {
+        this.showScreen('hud');
+        this.engine.startLevel(nextId);
+      } else {
+        this.renderLevels();
+        this.showScreen('levels');
+      }
+    });
+    this.root.querySelector('#btn-lw-replay').addEventListener('click', () => {
+      this.audio.click();
+      if (this.engine.activeLevel) {
+        this.showScreen('hud');
+        this.engine.startLevel(this.engine.activeLevel.id);
+      }
+    });
+    this.root.querySelector('#btn-lw-levels').addEventListener('click', () => {
+      this.audio.click();
+      this.engine.returnToMenu();
+      this.renderLevels();
+      this.showScreen('levels');
+    });
+
     this.root.querySelectorAll('[data-open]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.audio.click();
@@ -259,9 +332,19 @@ export class UIManager {
     // HUD & Pause & Game Over
     this.root.querySelector('#hud-pause').addEventListener('click', () => { this.audio.click(); this.engine.togglePause(); });
     this.root.querySelector('#btn-resume').addEventListener('click', () => { this.audio.click(); this.engine.togglePause(); });
-    this.root.querySelector('#btn-restart-p').addEventListener('click', () => { this.audio.click(); this.showScreen('hud'); this.engine.startMatch(); });
+    this.root.querySelector('#btn-restart-p').addEventListener('click', () => {
+      this.audio.click();
+      this.showScreen('hud');
+      if (this.engine.activeLevel) this.engine.startLevel(this.engine.activeLevel.id);
+      else this.engine.startMatch();
+    });
     this.root.querySelector('#btn-menu-p').addEventListener('click', () => { this.audio.click(); this.engine.returnToMenu(); this.refreshMenuStats(); this.showScreen('menu'); });
-    this.root.querySelector('#btn-again').addEventListener('click', () => { this.audio.click(); this.showScreen('hud'); this.engine.startMatch(); });
+    this.root.querySelector('#btn-again').addEventListener('click', () => {
+      this.audio.click();
+      this.showScreen('hud');
+      if (this.engine.activeLevel) this.engine.startLevel(this.engine.activeLevel.id);
+      else this.engine.startMatch();
+    });
     this.root.querySelector('#btn-go-menu').addEventListener('click', () => { this.audio.click(); this.engine.returnToMenu(); this.refreshMenuStats(); this.showScreen('menu'); });
 
     // Settings
@@ -365,7 +448,7 @@ export class UIManager {
     this.root.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
     const hud = this.root.querySelector('#screen-hud');
     const minimap = document.getElementById('minimap-canvas');
-    if (name === 'hud' || name === 'pause' || name === 'gameover') {
+    if (name === 'hud' || name === 'pause' || name === 'gameover' || name === 'levelwin') {
       hud.classList.add('active');
       if (minimap) minimap.style.display = 'block';
       if (name !== 'hud') this.root.querySelector(`#screen-${name}`).classList.add('active');
@@ -531,6 +614,79 @@ export class UIManager {
         <b>${row.score.toLocaleString()}</b>
       </div>
     `).join('');
+
+    const goalsEl = this.root.querySelector('#hud-goals');
+    if (h.activeLevel) {
+      goalsEl.classList.remove('hidden');
+      const g = h.activeLevel.goals;
+      const rows = [];
+      if (g.score) rows.push({ label: 'Score', cur: h.score, tgt: g.score });
+      if (g.kills) rows.push({ label: 'Kills', cur: h.kills, tgt: g.kills });
+      if (g.length) rows.push({ label: 'Length', cur: h.length, tgt: g.length });
+      if (g.food) rows.push({ label: 'Food', cur: h.food, tgt: g.food });
+      goalsEl.innerHTML = `<div class="goals-title">LVL ${h.activeLevel.id}: ${h.activeLevel.name}</div>` +
+        rows.map((r) => {
+          const done = r.cur >= r.tgt;
+          return `<div class="goal-row ${done ? 'done' : ''}"><span>${done ? '✔' : '○'} ${r.label}</span><b>${Math.min(r.cur, r.tgt)}/${r.tgt}</b></div>`;
+        }).join('');
+    } else {
+      goalsEl.classList.add('hidden');
+    }
+  }
+
+  renderLevels() {
+    this.root.querySelector('#levels-stars').textContent = `${this.storage.getTotalCampaignStars()}/${LEVELS.length * 3}`;
+    const grid = this.root.querySelector('#levels-grid');
+    grid.innerHTML = '';
+    LEVELS.forEach((lvl) => {
+      const unlocked = this.storage.isLevelUnlocked(lvl.id);
+      const prog = this.storage.getLevelProgress(lvl.id);
+      const card = document.createElement('button');
+      card.className = `level-card ${unlocked ? 'unlocked' : 'locked'}`;
+      card.style.setProperty('--lvl-accent', lvl.accent);
+      card.disabled = !unlocked;
+      const g = lvl.goals;
+      const goalTags = [];
+      if (g.score) goalTags.push(`${g.score} pts`);
+      if (g.kills) goalTags.push(`${g.kills} kills`);
+      if (g.length) goalTags.push(`len ${g.length}`);
+      if (g.food) goalTags.push(`${g.food} food`);
+      if (lvl.timeLimit) goalTags.push(`${lvl.timeLimit}s`);
+      const stars = [0, 1, 2].map((i) => `<span class="${i < (prog.stars || 0) ? 'lit' : ''}">★</span>`).join('');
+      card.innerHTML = unlocked
+        ? `<div class="lvl-top"><span class="lvl-id">LVL ${lvl.id}</span><span class="lvl-tier">${lvl.tier}</span></div><strong>${lvl.name}</strong><div class="lvl-goals">${goalTags.join(' • ')}</div><div class="lvl-stars">${stars}</div>`
+        : `<div class="lvl-lock">🔒</div><strong>Level ${lvl.id}</strong><small>${lvl.tier}</small>`;
+      if (unlocked) {
+        card.addEventListener('click', () => {
+          this.audio.click();
+          this.showScreen('hud');
+          this.engine.startLevel(lvl.id);
+        });
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  showLevelComplete(data) {
+    this.root.querySelector('#lw-title').textContent = `Level ${data.level.id}: ${data.level.name}`;
+    this.root.querySelector('#lw-score').textContent = data.score.toLocaleString();
+    this.root.querySelector('#lw-kills').textContent = String(data.kills);
+    this.root.querySelector('#lw-len').textContent = String(data.length);
+    this.root.querySelector('#lw-coins').textContent = `+${data.coins} 🪙`;
+    this.root.querySelector('#lw-xp').textContent = `+${data.xp} XP`;
+    const nextBtn = this.root.querySelector('#btn-lw-next');
+    nextBtn.style.display = data.hasNext ? 'inline-block' : 'none';
+    const stars = this.root.querySelectorAll('#lw-stars span');
+    stars.forEach((s, i) => {
+      s.classList.toggle('lit', i < data.stars);
+    });
+    const extras = [];
+    if (data.leveledUp) extras.push(`<div class="extra-pill">🎉 LEVEL UP! (+120 coins)</div>`);
+    if (data.newlyUnlocked?.length) {
+      extras.push(...data.newlyUnlocked.map((a) => `<div class="extra-pill">${a.icon} ${a.name} (+${a.reward} 🪙)</div>`));
+    }
+    this.root.querySelector('#lw-extras').innerHTML = extras.join('');
+    this.showScreen('levelwin');
   }
 
   showToast(msg) {

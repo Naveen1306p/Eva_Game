@@ -21,6 +21,10 @@ const DEFAULT_STATE = {
   },
   highScores: [], // [{ name, score, mode, kills, date }]
   achievements: [],
+  campaign: {
+    unlockedLevel: 1,
+    levels: {} // { [levelId]: { completed, stars, bestScore } }
+  },
   daily: {
     streak: 0,
     lastClaimDate: ''
@@ -53,6 +57,10 @@ export class StorageManager {
         ...clone(DEFAULT_STATE),
         ...p,
         stats: { ...clone(DEFAULT_STATE.stats), ...(p.stats || {}) },
+        campaign: {
+          unlockedLevel: p.campaign?.unlockedLevel || 1,
+          levels: p.campaign?.levels || {}
+        },
         daily: { ...clone(DEFAULT_STATE.daily), ...(p.daily || {}) },
         settings: { ...clone(DEFAULT_STATE.settings), ...(p.settings || {}) },
         unlockedSkins: Array.from(new Set([...SKINS.map((s) => s.id), ...(p.unlockedSkins || [])]))
@@ -154,6 +162,35 @@ export class StorageManager {
   updateSettings(partial) {
     this.data.settings = { ...this.data.settings, ...partial };
     this.save();
+  }
+
+  isLevelUnlocked(levelId) {
+    return levelId <= (this.data.campaign?.unlockedLevel || 1);
+  }
+
+  getLevelProgress(levelId) {
+    return this.data.campaign?.levels?.[levelId] || { completed: false, stars: 0, bestScore: 0 };
+  }
+
+  getTotalCampaignStars() {
+    return Object.values(this.data.campaign?.levels || {}).reduce((sum, l) => sum + (l.stars || 0), 0);
+  }
+
+  recordLevelWin(levelId, score, stars, coinsReward, xpReward, totalLevels = 15) {
+    if (!this.data.campaign) this.data.campaign = { unlockedLevel: 1, levels: {} };
+    const prev = this.getLevelProgress(levelId);
+    this.data.campaign.levels[levelId] = {
+      completed: true,
+      stars: Math.max(prev.stars || 0, stars),
+      bestScore: Math.max(prev.bestScore || 0, score)
+    };
+    if (levelId >= this.data.campaign.unlockedLevel && levelId < totalLevels) {
+      this.data.campaign.unlockedLevel = levelId + 1;
+    }
+    this.data.coins += coinsReward;
+    const leveledUp = this.addXp(xpReward);
+    this.save();
+    return { leveledUp };
   }
 }
 

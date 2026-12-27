@@ -9,6 +9,7 @@ import {
   QUALITY_PRESETS
 } from '../core/config.js';
 import { SKINS, getSkinById } from '../core/skins.js';
+import { LEVELS, getLevelById } from '../core/levels.js';
 import { Arena } from '../world/Arena.js';
 import { FoodManager } from '../entities/FoodManager.js';
 import { Snake } from '../entities/Snake.js';
@@ -41,6 +42,7 @@ export class GameEngine {
 
     this.mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
     this.selectedGameMode = GAME_MODES[0];
+    this.activeLevel = null; // null in free play; level object in campaign mode
     this.snakes = [];
     this.aiControllers = [];
     this.player = null;
@@ -137,6 +139,7 @@ export class GameEngine {
   }
 
   startMatch(modeId = null) {
+    this.activeLevel = null;
     if (modeId) this.setGameMode(modeId);
     const gm = this.selectedGameMode;
     this.audio.ensure();
@@ -170,6 +173,103 @@ export class GameEngine {
     this.mode = 'playing';
     this.pointerBoost = false;
     this.emitHud();
+  }
+
+  startLevel(levelId) {
+    const lvl = getLevelById(levelId);
+    this.activeLevel = lvl;
+    this.selectedGameMode = {
+      id: `level_${lvl.id}`,
+      name: `Level ${lvl.id}: ${lvl.name}`,
+      short: `LVL ${lvl.id}`,
+      icon: '🎯',
+      aiCount: lvl.aiCount,
+      timeLimit: lvl.timeLimit || 0,
+      aggressiveAI: lvl.aggressiveAI,
+      bonusOrbs: lvl.bonusOrbs,
+      autoRespawn: false,
+      killBonus: 140,
+      scoreMult: lvl.scoreMult
+    };
+    this.audio.ensure();
+    this.audio.startMusic();
+    this.clearMatch();
+
+    const gemCount = lvl.bonusOrbs ? RARE_GEM_COUNT * 2 : RARE_GEM_COUNT;
+    const largeCount = lvl.bonusOrbs ? LARGE_ORB_COUNT + 18 : LARGE_ORB_COUNT;
+    this.food.populate(BASE_FOOD_COUNT, largeCount, gemCount);
+
+    const playerSkin = getSkinById(this.storage.data.selectedSkin);
+    this.player = new Snake(this.scene, {
+      id: this.nextSnakeId++,
+      name: this.storage.data.playerName || 'Player',
+      skin: playerSkin,
+      isPlayer: true,
+      x: 0,
+      z: 0,
+      angle: 0,
+      initialLength: 14
+    });
+    this.snakes.push(this.player);
+
+    for (let i = 0; i < lvl.aiCount; i++) {
+      this.spawnAI(lvl.aggressiveAI);
+    }
+
+    this.timeLeft = lvl.timeLimit || 0;
+    this.bestRank = lvl.aiCount + 1;
+    this.maxLength = 14;
+    this.mode = 'playing';
+    this.pointerBoost = false;
+    this.emitHud();
+  }
+
+  checkLevelGoals() {
+    if (!this.activeLevel || !this.player || !this.player.alive || this.mode !== 'playing') return;
+    const g = this.activeLevel.goals;
+    const okScore = g.score ? this.player.score >= g.score : true;
+    const okKills = g.kills ? this.player.kills >= g.kills : true;
+    const okLen = g.length ? Math.floor(this.player.growthPoints) >= g.length : true;
+    const okFood = g.food ? this.player.foodEaten >= g.food : true;
+    if (okScore && okKills && okLen && okFood) {
+      this.completeLevel();
+    }
+  }
+
+  completeLevel() {
+    const lvl = this.activeLevel;
+    const p = this.player;
+    this.mode = 'gameover';
+    this.audio.levelUp();
+
+    const score = Math.round(p.score);
+    const [s1, s2, s3] = lvl.starThresholds;
+    const stars = score >= s3 ? 3 : score >= s2 ? 2 : score >= s1 ? 1 : 1;
+    const coins = lvl.rewards.coins + (stars - 1) * 50;
+    const xp = lvl.rewards.xp + (stars - 1) * 40;
+
+    const { leveledUp } = this.storage.recordLevelWin(lvl.id, score, stars, coins, xp, LEVELS.length);
+    const runRewards = this.storage.recordRun({
+      score,
+      kills: p.kills || 0,
+      food: p.foodEaten || 0,
+      maxLength: Math.max(this.maxLength, Math.floor(p.growthPoints || 0)),
+      mode: `Level ${lvl.id}`,
+      reachedFirst: this.bestRank === 1
+    });
+
+    this.callbacks.onLevelComplete?.({
+      level: lvl,
+      score,
+      kills: p.kills || 0,
+      length: Math.floor(p.growthPoints || 0),
+      stars,
+      coins: coins + runRewards.coinsEarned,
+      xp: xp + runRewards.xpEarned,
+      leveledUp: leveledUp || runRewards.leveledUp,
+      newlyUnlocked: runRewards.newlyUnlocked,
+      hasNext: lvl.id < LEVELS.length
+    });
   }
 
   spawnAI(aggressive = false) {
@@ -413,11 +513,13 @@ export class GameEngine {
       score: this.player ? Math.round(this.player.score) : 0,
       length: this.player ? Math.floor(this.player.growthPoints) : 0,
       kills: this.player ? this.player.kills : 0,
+      food: this.player ? this.player.foodEaten : 0,
       rank: rank || 1,
       total: sorted.length,
       boost: this.player ? this.player.boostEnergy : 0,
       timeLeft: this.timeLeft,
       mode: this.selectedGameMode,
+      activeLevel: this.activeLevel,
       leaderboard: this.getLeaderboard()
     });
   }
@@ -540,6 +642,7 @@ export class GameEngine {
       for (const ai of this.aiControllers) ai.update(dt, this.snakes, this.food);
       for (const s of this.snakes) s.update(dt, this.elapsed, this.food, this.particles, this.selectedGameMode.autoRespawn);
       this.checkCollisions();
+      if (this.mode === 'playing' && this.activeLevel) this.checkLevelGoals();
 
       // Handle AI respawns
       for (let i = this.respawnQueue.length - 1; i >= 0; i--) {

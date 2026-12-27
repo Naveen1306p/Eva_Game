@@ -14,6 +14,7 @@ const engine = new GameEngine(canvas, minimapCanvas, audio, storage, {
   onHudUpdate: (h) => ui?.updateHud(h),
   onPause: (paused) => ui?.showScreen(paused ? 'pause' : 'hud'),
   onGameOver: (data) => ui?.showGameOver(data),
+  onLevelComplete: (data) => ui?.showLevelComplete(data),
   onKillToast: (msg) => ui?.showToast(msg)
 });
 
